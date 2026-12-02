@@ -25,7 +25,7 @@ import java.time.temporal.ChronoUnit;
  * control de stock, bloqueo por mora y persistencia automática en archivos CSV.
  * 
  * @author Sistema Biblioteca
- * @version 3.0
+ * @version 4.0
  */
 public class ControladorBiblioteca {
     private List<Libro> libros = new ArrayList<>();
@@ -116,8 +116,17 @@ public class ControladorBiblioteca {
     public boolean ajustarStockLibro(String codigo, int cantidadAñadir) {
         for (Libro l : libros) {
             if (l.getCodigo().equalsIgnoreCase(codigo)) {
+
+                if (cantidadAñadir == 0) {
+                return false;
+                }
+
                 int nuevoStock = l.getStock() + cantidadAñadir;
-                if (nuevoStock < 0) nuevoStock = 0;
+
+                if (nuevoStock < 0) {
+                return false;
+                }
+
                 l.setStock(nuevoStock);
                 return true;
             }
@@ -207,7 +216,7 @@ public class ControladorBiblioteca {
                 LocalDate hoy = LocalDate.now();
                 long diasPasados = ChronoUnit.DAYS.between(p.getFechaPrestamo(), hoy);
                 
-                p.finalizarPrestamo();
+                p.finalizarPrestamo(); // también registra la fecha final (devolución)
                 
                 if (diasPasados > 7) {
                     p.getUsuario().setBloqueado(true);
@@ -235,6 +244,7 @@ public class ControladorBiblioteca {
         for (Prestamo p : prestamos) {
             if (p.getCodigoPrestamo().equalsIgnoreCase(codigoPrestamo) && p.getEstado().startsWith("Dado de Baja")) {
                 p.setEstado("Devuelto tras Baja (Repuesto)");
+                p.setFechaDevolucion(LocalDate.now());
                 p.getLibro().devolverEjemplar();
                 verificarYDesbloquearUsuario(p.getUsuario());
                 return true;
@@ -261,6 +271,7 @@ public class ControladorBiblioteca {
     //  - UTF-8 con BOM (Excel muestra bien tildes y ñ)
     //  - Campos con ';' o '"' se entrecomillan, así no se corrompen las columnas
     //  - Escritura en archivo temporal + reemplazo, para no dejar archivos a medias
+    //  - Las fechas nuevas van como última columna, así los CSV antiguos siguen cargando
     // =====================================================================
     private static final char SEP = ';';
     private static final String BOM = "\uFEFF";
@@ -308,6 +319,16 @@ public class ControladorBiblioteca {
         }
         campos.add(actual.toString());
         return campos;
+    }
+
+    /** Lee la fecha de la columna i; devuelve null si la columna no existe, está vacía o es inválida. */
+    private static LocalDate leerFecha(List<String> campos, int i) {
+        if (i >= campos.size() || campos.get(i).trim().isEmpty()) return null;
+        try {
+            return LocalDate.parse(campos.get(i).trim());
+        } catch (DateTimeParseException e) {
+            return null;
+        }
     }
 
     private void escribirCSV(String nombre, String cabecera, List<String> filas) throws IOException {
@@ -368,24 +389,27 @@ public class ControladorBiblioteca {
 
         List<String> filas = new ArrayList<>();
         for (Libro l : libros) {
-            filas.add(fila(l.getCodigo(), l.getTitulo(), l.getAutor(), String.valueOf(l.getStock()), l.getEstadoTexto()));
+            filas.add(fila(l.getCodigo(), l.getTitulo(), l.getAutor(), String.valueOf(l.getStock()),
+                    l.getEstadoTexto(), l.getFechaRegistro().toString()));
         }
-        escribirCSV(ARCHIVO_LIBROS, "Código;Título;Autor;Stock;Estado", filas);
+        escribirCSV(ARCHIVO_LIBROS, "Código;Título;Autor;Stock;Estado;FechaRegistro", filas);
 
         filas = new ArrayList<>();
         for (Usuario u : usuarios) {
-            filas.add(fila(u.getCodigo(), u.getNombre(), u.getCorreo(), u.getEstadoTexto()));
+            filas.add(fila(u.getCodigo(), u.getNombre(), u.getCorreo(), u.getEstadoTexto(),
+                    u.getFechaRegistro().toString()));
         }
-        escribirCSV(ARCHIVO_USUARIOS, "Código;Nombre;Correo;EstadoBloqueo", filas);
+        escribirCSV(ARCHIVO_USUARIOS, "Código;Nombre;Correo;EstadoBloqueo;FechaRegistro", filas);
 
         filas = new ArrayList<>();
         for (Prestamo p : prestamos) {
             filas.add(fila(p.getCodigoPrestamo(),
                     p.getLibro().getCodigo(), p.getLibro().getTitulo(),
                     p.getUsuario().getCodigo(), p.getUsuario().getNombre(),
-                    p.getFechaPrestamo().toString(), p.getEstado()));
+                    p.getFechaPrestamo().toString(), p.getEstado(),
+                    p.getFechaDevolucion() == null ? "" : p.getFechaDevolucion().toString()));
         }
-        escribirCSV(ARCHIVO_PRESTAMOS, "CodigoPrestamo;CodigoLibro;Libro;CodigoUsuario;Usuario;FechaPrestamo;Estado", filas);
+        escribirCSV(ARCHIVO_PRESTAMOS, "CodigoPrestamo;CodigoLibro;Libro;CodigoUsuario;Usuario;FechaPrestamo;Estado;FechaDevolucion", filas);
     }
 
     /** Ruta absoluta de la carpeta donde se guardan los CSV (para mostrarla al usuario). */
@@ -403,7 +427,7 @@ public class ControladorBiblioteca {
             for (List<String> p : leerCSV(ARCHIVO_LIBROS)) {
                 if (p.size() >= 4) {
                     try {
-                        libros.add(new Libro(p.get(0), p.get(1), p.get(2), Integer.parseInt(p.get(3).trim())));
+                        libros.add(new Libro(p.get(0), p.get(1), p.get(2), Integer.parseInt(p.get(3).trim()), leerFecha(p, 5)));
                     } catch (NumberFormatException e) {
                         System.err.println("Fila de inventario ignorada (stock inválido): " + p);
                     }
@@ -419,7 +443,7 @@ public class ControladorBiblioteca {
         try {
             for (List<String> p : leerCSV(ARCHIVO_USUARIOS)) {
                 if (p.size() >= 3) {
-                    Usuario u = new Usuario(p.get(0), p.get(1), p.get(2));
+                    Usuario u = new Usuario(p.get(0), p.get(1), p.get(2), leerFecha(p, 4));
                     if (p.size() >= 4 && p.get(3).contains("Bloqueado")) {
                         u.setBloqueado(true);
                     }
@@ -433,18 +457,20 @@ public class ControladorBiblioteca {
     }
 
     /**
-     * Restaura los préstamos guardados. Antes se exportaban pero nunca se volvían a cargar,
-     * por lo que tras reiniciar el stock seguía descontado y no se podía registrar la devolución.
-     * Acepta el formato nuevo (7 columnas) y el antiguo (5 columnas, por título y nombre).
+     * Restaura los préstamos guardados.
+     * Acepta el formato nuevo (8 columnas, con fecha de devolución), el de 7 columnas
+     * y el antiguo (5 columnas, por título y nombre).
      */
     private void cargarPrestamosGuardados() {
         try {
             for (List<String> p : leerCSV(ARCHIVO_PRESTAMOS)) {
                 Libro libro; Usuario usuario; String fecha, estado;
+                LocalDate fechaFin = null;
                 if (p.size() >= 7) {
                     libro = buscarLibroPorCodigo(p.get(1));
                     usuario = buscarUsuarioPorCodigo(p.get(3));
                     fecha = p.get(5); estado = p.get(6);
+                    fechaFin = leerFecha(p, 7);
                 } else if (p.size() >= 5) {
                     libro = buscarLibroPorTitulo(p.get(1));
                     usuario = buscarUsuarioPorNombre(p.get(2));
@@ -457,7 +483,7 @@ public class ControladorBiblioteca {
                     continue;
                 }
                 try {
-                    prestamos.add(new Prestamo(p.get(0), libro, usuario, LocalDate.parse(fecha.trim()), estado));
+                    prestamos.add(new Prestamo(p.get(0), libro, usuario, LocalDate.parse(fecha.trim()), estado, fechaFin));
                 } catch (DateTimeParseException e) {
                     System.err.println("Préstamo ignorado (fecha inválida): " + p);
                 }
