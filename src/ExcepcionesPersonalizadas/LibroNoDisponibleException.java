@@ -1,18 +1,13 @@
 package ExcepcionesPersonalizadas;
 
 /**
- * Excepción personalizada que se lanza al intentar realizar un préstamo 
- * de un libro que ya se encuentra con estado "Prestado".
- * 
+ * Se lanza al intentar prestar un libro que no tiene stock disponible.
+ *
  * @author Sistema Biblioteca
- * @version 3.0
+ * @version 4.0
  */
 public class LibroNoDisponibleException extends Exception {
-    
-    /**
-     * Constructor de la excepción.
-     * @param mensaje Descripción detallada del motivo por el cual no está disponible.
-     */
+
     public LibroNoDisponibleException(String mensaje) {
         super(mensaje);
     }

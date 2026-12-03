@@ -1,3 +1,4 @@
+import ExcepcionesPersonalizadas.*;
 import Funcionamiento.ControladorBiblioteca;
 import Funcionamiento.Libro;
 import Funcionamiento.Usuario;
@@ -12,7 +13,6 @@ import javax.swing.table.JTableHeader;
 import java.awt.*;
 import java.awt.event.*;
 import java.util.List;
-import java.util.function.Predicate;
 
 /**
  * Vista principal (MVC) con pestañas laterales, tablas de color por pestaña,
@@ -217,12 +217,10 @@ public class VentanaPrincipal extends JFrame {
         // ===== ACCIONES: LIBROS =====
         bRegL.addActionListener(e -> {
             try {
-                String tit = txtTitulo.getText().trim(), aut = txtAutor.getText().trim();
-                if (tit.isEmpty() || aut.isEmpty()) { msg("Rellene campos obligatorios."); return; }
-                controlador.registrarLibro(txtCodLibro.getText().trim(), tit, aut);
+                controlador.registrarLibro(txtCodLibro.getText().trim(), txtTitulo.getText().trim(), txtAutor.getText().trim());
                 msg("¡Libro registrado exitosamente!");
                 limpiarFormularios();
-            } catch (Exception ex) { msg(ex.getMessage()); }
+            } catch (CampoObligatorioException ex) { aviso(ex.getMessage()); }
         });
 
         bModL.addActionListener(e -> {
@@ -230,10 +228,6 @@ public class VentanaPrincipal extends JFrame {
             String titulo = txtTitulo.getText().trim();
             String autor = txtAutor.getText().trim();
 
-            if (cod.isEmpty() || titulo.isEmpty() || autor.isEmpty()) {
-                aviso("Complete los campos obligatorios.");
-                return;
-            }   
             int stockActual = 0;
             for (Libro l : controlador.getLibros()) {
                 if (l.getCodigo().equalsIgnoreCase(cod)) {
@@ -241,11 +235,12 @@ public class VentanaPrincipal extends JFrame {
                     break;
                 }
             }
-            if (controlador.modificarLibro(cod, titulo, autor, stockActual)) {
+            try {
+                controlador.modificarLibro(cod, titulo, autor, stockActual);
                 msg("¡Libro modificado correctamente!");
                 limpiarFormularios();
-            } else {
-                aviso("No se encontró el libro seleccionado.");
+            } catch (CampoObligatorioException | LibroNoEncontradoException ex) {
+                aviso(ex.getMessage());
             }
         });
 
@@ -262,11 +257,12 @@ public class VentanaPrincipal extends JFrame {
                 JOptionPane.YES_NO_OPTION
             );
             if (opcion == JOptionPane.YES_OPTION) {
-                if (controlador.eliminarLibro(codigo)) {
+                try {
+                    controlador.eliminarLibro(codigo);
                     msg("Libro eliminado correctamente.");
                     limpiarFormularios();
-                } else {
-                    aviso("No se encontró el libro.");
+                } catch (CampoObligatorioException | LibroNoEncontradoException ex) {
+                    aviso(ex.getMessage());
                 }
             }
         });
@@ -276,47 +272,37 @@ public class VentanaPrincipal extends JFrame {
             try {
                 String cod = txtCodLibroStock.getText().trim();
                 int cantidad = Integer.parseInt(txtCantidadAñadir.getText().trim());
-                if (cantidad == 0) {
-                    aviso("La cantidad no puede ser cero.");
-                    return;
-                }
-                if (cod.isEmpty()) { msg("Seleccione un libro de la tabla de stock."); return; }
-                if (controlador.ajustarStockLibro(cod, cantidad)) {
-                    msg("¡Stock actualizado correctamente!");
-                    limpiarFormularios();
-                } else {
-                    error("No se pudo actualizar el stock. Verifique que el libro exista y que no esté intentando dejar el stock negativo o ingresar cero.");
-                }
+                controlador.ajustarStockLibro(cod, cantidad);
+                msg("¡Stock actualizado correctamente!");
+                limpiarFormularios();
             } catch (NumberFormatException ex) {
                 error("Ingrese un número entero válido para sumar o restar stock.");
+            } catch (CampoObligatorioException | LibroNoEncontradoException ex) {
+                aviso(ex.getMessage());
+            } catch (StockInvalidoException ex) {
+                error(ex.getMessage());
             }
         });
 
         // ===== ACCIONES: USUARIOS =====
         bRegU.addActionListener(e -> {
             try {
-                String nom = txtNombreUsuario.getText().trim();
-                if (nom.isEmpty()) { msg("El nombre es obligatorio."); return; }
-                controlador.registrarUsuario(txtCodUsuario.getText().trim(), nom, txtCorreoUsuario.getText().trim());
+                controlador.registrarUsuario(txtCodUsuario.getText().trim(), txtNombreUsuario.getText().trim(), txtCorreoUsuario.getText().trim());
                 msg("¡Usuario registrado!");
                 limpiarFormularios();
-            } catch (Exception ex) { msg(ex.getMessage()); }
+            } catch (CampoObligatorioException ex) { aviso(ex.getMessage()); }
         });
 
         bModU.addActionListener(e -> {
             String codigo = txtCodUsuario.getText().trim();
             String nombre = txtNombreUsuario.getText().trim();
             String correo = txtCorreoUsuario.getText().trim();
-            if (codigo.isEmpty() || nombre.isEmpty()) {
-                aviso("Complete los campos obligatorios.");
-                return;
-            }
-
-            if (controlador.modificarUsuario(codigo, nombre, correo)) {
+            try {
+                controlador.modificarUsuario(codigo, nombre, correo);
                 msg("¡Usuario modificado correctamente!");
                 limpiarFormularios();
-            } else {
-                aviso("No se encontró el usuario seleccionado.");
+            } catch (CampoObligatorioException | UsuarioNoEncontradoException ex) {
+                aviso(ex.getMessage());
             }
         });
 
@@ -336,11 +322,12 @@ public class VentanaPrincipal extends JFrame {
             );
 
             if (opcion == JOptionPane.YES_OPTION) {
-                if (controlador.eliminarUsuario(codigo)) {
+                try {
+                    controlador.eliminarUsuario(codigo);
                     msg("Usuario eliminado correctamente.");
                     limpiarFormularios();
-                } else {
-                    aviso("No se encontró el usuario.");
+                } catch (CampoObligatorioException | UsuarioNoEncontradoException ex) {
+                    aviso(ex.getMessage());
                 }
             }
         });
@@ -349,22 +336,21 @@ public class VentanaPrincipal extends JFrame {
         bPrestar.addActionListener(e -> {
             try {
                 String codL = txtCodLibroPrestamo.getText().trim(), codU = txtCodUsrPrestamo.getText().trim();
-                if (codL.isEmpty() || codU.isEmpty()) { aviso("Seleccione un libro y un usuario de las tablas."); return; }
                 controlador.registrarPrestamo(txtCodPrestamo.getText(), codL, codU);
                 msg("¡Préstamo registrado exitosamente!");
                 limpiarFormularios();
-            } catch (Exception ex) { aviso(ex.getMessage()); }
+            } catch (CampoObligatorioException | LibroNoEncontradoException | UsuarioNoEncontradoException
+                     | UsuarioBloqueadoException | LibroNoDisponibleException ex) {
+                aviso(ex.getMessage());
+            }
         });
 
         accionPrestamo(bDevolver, "Ingrese el código del préstamo a devolver.", controlador::registrarDevolucion,
-                "¡Devolución procesada! Se verificó retraso, se restituyó el stock y se actualizó el estado del usuario.",
-                "No se encontró préstamo activo con ese código.");
+                "¡Devolución procesada! Se verificó retraso, se restituyó el stock y se actualizó el estado del usuario.");
         accionPrestamo(bPerdida, "Ingrese el código del préstamo a dar de baja.", controlador::registrarBajaPorPerdida,
-                "¡Pérdida registrada! El stock se descontó permanentemente y el usuario fue bloqueado.",
-                "No se encontró préstamo activo con ese código.");
+                "¡Pérdida registrada! El stock se descontó permanentemente y el usuario fue bloqueado.");
         accionPrestamo(bRevertir, "Ingrese el código del préstamo dado de baja a reponer.", controlador::revertirBajaPorPerdida,
-                "¡Baja revertida con éxito! Se reintegró el libro al stock y el usuario fue desbloqueado.",
-                "No se encontró un préstamo 'Dado de Baja' con ese código.");
+                "¡Baja revertida con éxito! Se reintegró el libro al stock y el usuario fue desbloqueado.");
 
         // Botones Limpiar
         bLimL.addActionListener(e -> limpiarFormularios());
@@ -376,11 +362,23 @@ public class VentanaPrincipal extends JFrame {
     // ==========================================
     // LÓGICA DE LA VISTA
     // ==========================================
-    private void accionPrestamo(JButton b, String pedir, Predicate<String> accion, String ok, String fallo) {
+    /** Acción sobre un préstamo existente (devolver, dar de baja o reponer) que puede lanzar excepciones propias. */
+    @FunctionalInterface
+    private interface AccionPrestamo {
+        void ejecutar(String codigo) throws CampoObligatorioException, PrestamoNoEncontradoException, EstadoPrestamoInvalidoException;
+    }
+
+    private void accionPrestamo(JButton b, String pedir, AccionPrestamo accion, String ok) {
         b.addActionListener(e -> {
             String cod = txtCodDevolucion.getText().trim();
             if (cod.isEmpty()) { aviso(pedir); return; }
-            if (accion.test(cod)) { msg(ok); limpiarFormularios(); } else error(fallo);
+            try {
+                accion.ejecutar(cod);
+                msg(ok);
+                limpiarFormularios();
+            } catch (PrestamoNoEncontradoException | EstadoPrestamoInvalidoException | CampoObligatorioException ex) {
+                error(ex.getMessage());
+            }
         });
     }
 

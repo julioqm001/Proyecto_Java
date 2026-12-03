@@ -1,7 +1,13 @@
 package Funcionamiento;
 
-import ExcepcionesPersonalizadas.CodigoDuplicadoException;
+import ExcepcionesPersonalizadas.CampoObligatorioException;
+import ExcepcionesPersonalizadas.EstadoPrestamoInvalidoException;
 import ExcepcionesPersonalizadas.LibroNoDisponibleException;
+import ExcepcionesPersonalizadas.LibroNoEncontradoException;
+import ExcepcionesPersonalizadas.PrestamoNoEncontradoException;
+import ExcepcionesPersonalizadas.StockInvalidoException;
+import ExcepcionesPersonalizadas.UsuarioBloqueadoException;
+import ExcepcionesPersonalizadas.UsuarioNoEncontradoException;
 
 import java.io.*;
 import java.nio.ByteBuffer;
@@ -89,53 +95,77 @@ public class ControladorBiblioteca {
         return String.format("PRES-%03d", mayor + 1);
     }
 
+    // =====================================================================
+    //  BÚSQUEDAS INTERNAS (lanzan excepción personalizada si no existe)
+    // =====================================================================
+    private static void exigir(String valor, String nombreCampo) throws CampoObligatorioException {
+        if (valor == null || valor.trim().isEmpty()) {
+            throw new CampoObligatorioException("El campo '" + nombreCampo + "' es obligatorio.");
+        }
+    }
+
+    private Libro obtenerLibro(String codigo) throws LibroNoEncontradoException {
+        for (Libro l : libros) {
+            if (l.getCodigo().equalsIgnoreCase(codigo)) return l;
+        }
+        throw new LibroNoEncontradoException("No se encontró el libro con código '" + codigo + "'.");
+    }
+
+    private Usuario obtenerUsuario(String codigo) throws UsuarioNoEncontradoException {
+        for (Usuario u : usuarios) {
+            if (u.getCodigo().equalsIgnoreCase(codigo)) return u;
+        }
+        throw new UsuarioNoEncontradoException("No se encontró el usuario con código '" + codigo + "'.");
+    }
+
+    private Prestamo obtenerPrestamo(String codigo) throws PrestamoNoEncontradoException {
+        for (Prestamo p : prestamos) {
+            if (p.getCodigoPrestamo().equalsIgnoreCase(codigo)) return p;
+        }
+        throw new PrestamoNoEncontradoException("No se encontró el préstamo con código '" + codigo + "'.");
+    }
+
+    // =====================================================================
+    //  LIBROS
+    // =====================================================================
     /**
      * Registra un nuevo libro en el catálogo con stock inicial en 0.
      */
-    public void registrarLibro(String codigo, String titulo, String autor) throws CodigoDuplicadoException {
-        for (Libro l : libros) {
-            if (l.getCodigo().equalsIgnoreCase(codigo)) {
-                throw new CodigoDuplicadoException("El código " + codigo + " ya existe.");
-            }
-        }
-        libros.add(new Libro(codigo, titulo, autor, 0));
+    public void registrarLibro(String codigo, String titulo, String autor) throws CampoObligatorioException {
+        exigir(titulo, "Título");
+        exigir(autor, "Autor");
+        libros.add(new Libro(codigo, titulo.trim(), autor.trim(), 0));
     }
 
-    public boolean modificarLibro(String codigo, String nuevoTitulo, String nuevoAutor, int stockActual) {
-        for (Libro l : libros) {
-            if (l.getCodigo().equalsIgnoreCase(codigo)) {
-                l.setTitulo(nuevoTitulo);
-                l.setAutor(nuevoAutor);
-                l.setStock(stockActual);
-                return true;
-            }
-        }
-        return false;
+    public void modificarLibro(String codigo, String nuevoTitulo, String nuevoAutor, int stockActual)
+            throws CampoObligatorioException, LibroNoEncontradoException {
+        exigir(codigo, "Código del libro");
+        exigir(nuevoTitulo, "Título");
+        exigir(nuevoAutor, "Autor");
+        Libro l = obtenerLibro(codigo);
+        l.setTitulo(nuevoTitulo.trim());
+        l.setAutor(nuevoAutor.trim());
+        l.setStock(stockActual);
     }
 
-    public boolean ajustarStockLibro(String codigo, int cantidadAñadir) {
-        for (Libro l : libros) {
-            if (l.getCodigo().equalsIgnoreCase(codigo)) {
-
-                if (cantidadAñadir == 0) {
-                return false;
-                }
-
-                int nuevoStock = l.getStock() + cantidadAñadir;
-
-                if (nuevoStock < 0) {
-                return false;
-                }
-
-                l.setStock(nuevoStock);
-                return true;
-            }
+    public void ajustarStockLibro(String codigo, int cantidadAñadir)
+            throws CampoObligatorioException, LibroNoEncontradoException, StockInvalidoException {
+        exigir(codigo, "Código del libro");
+        Libro l = obtenerLibro(codigo);
+        if (cantidadAñadir == 0) {
+            throw new StockInvalidoException("La cantidad no puede ser cero.");
         }
-        return false;
+        int nuevoStock = l.getStock() + cantidadAñadir;
+        if (nuevoStock < 0) {
+            throw new StockInvalidoException("No se puede restar " + Math.abs(cantidadAñadir)
+                    + " ejemplares: el libro '" + l.getTitulo() + "' solo tiene " + l.getStock() + " en stock.");
+        }
+        l.setStock(nuevoStock);
     }
 
-    public boolean eliminarLibro(String codigo) {
-        return libros.removeIf(l -> l.getCodigo().equalsIgnoreCase(codigo));
+    public void eliminarLibro(String codigo) throws CampoObligatorioException, LibroNoEncontradoException {
+        exigir(codigo, "Código del libro");
+        libros.remove(obtenerLibro(codigo));
     }
 
     public List<Libro> buscarLibros(String filtro) {
@@ -151,28 +181,26 @@ public class ControladorBiblioteca {
         return resultados;
     }
 
-    public void registrarUsuario(String codigo, String nombre, String correo) throws CodigoDuplicadoException {
-        for (Usuario u : usuarios) {
-            if (u.getCodigo().equalsIgnoreCase(codigo)) {
-                throw new CodigoDuplicadoException("El código de usuario " + codigo + " ya existe.");
-            }
-        }
-        usuarios.add(new Usuario(codigo, nombre, correo));
+    // =====================================================================
+    //  USUARIOS
+    // =====================================================================
+    public void registrarUsuario(String codigo, String nombre, String correo) throws CampoObligatorioException {
+        exigir(nombre, "Nombre");
+        usuarios.add(new Usuario(codigo, nombre.trim(), correo));
     }
 
-    public boolean modificarUsuario(String codigo, String nuevoNombre, String nuevoCorreo) {
-        for (Usuario u : usuarios) {
-            if (u.getCodigo().equalsIgnoreCase(codigo)) {
-                u.setNombre(nuevoNombre);
-                u.setCorreo(nuevoCorreo);
-                return true;
-            }
-        }
-        return false;
+    public void modificarUsuario(String codigo, String nuevoNombre, String nuevoCorreo)
+            throws CampoObligatorioException, UsuarioNoEncontradoException {
+        exigir(codigo, "Código del usuario");
+        exigir(nuevoNombre, "Nombre");
+        Usuario u = obtenerUsuario(codigo);
+        u.setNombre(nuevoNombre.trim());
+        u.setCorreo(nuevoCorreo);
     }
 
-    public boolean eliminarUsuario(String codigo) {
-        return usuarios.removeIf(u -> u.getCodigo().equalsIgnoreCase(codigo));
+    public void eliminarUsuario(String codigo) throws CampoObligatorioException, UsuarioNoEncontradoException {
+        exigir(codigo, "Código del usuario");
+        usuarios.remove(obtenerUsuario(codigo));
     }
 
     public List<Usuario> buscarUsuarios(String filtro) {
@@ -187,21 +215,23 @@ public class ControladorBiblioteca {
         return resultados;
     }
 
+    // =====================================================================
+    //  PRÉSTAMOS
+    // =====================================================================
     /**
-     * Valida disponibilidad y que el usuario no esté bloqueado antes de realizar el préstamo.
+     * Valida existencia, disponibilidad y que el usuario no esté bloqueado antes de realizar el préstamo.
      */
-    public void registrarPrestamo(String codP, String codLibro, String codUsuario) throws LibroNoDisponibleException, Exception {
-        Libro libroEncontrado = null;
-        Usuario usuarioEncontrado = null;
+    public void registrarPrestamo(String codP, String codLibro, String codUsuario)
+            throws CampoObligatorioException, LibroNoEncontradoException, UsuarioNoEncontradoException,
+                   UsuarioBloqueadoException, LibroNoDisponibleException {
+        exigir(codLibro, "Libro");
+        exigir(codUsuario, "Usuario");
 
-        for (Libro l : libros) { if (l.getCodigo().equalsIgnoreCase(codLibro)) { libroEncontrado = l; break; } }
-        for (Usuario u : usuarios) { if (u.getCodigo().equalsIgnoreCase(codUsuario)) { usuarioEncontrado = u; break; } }
+        Libro libroEncontrado = obtenerLibro(codLibro);
+        Usuario usuarioEncontrado = obtenerUsuario(codUsuario);
 
-        if (libroEncontrado == null || usuarioEncontrado == null) {
-            throw new Exception("El Libro o el Usuario especificado no existen.");
-        }
         if (usuarioEncontrado.isBloqueado()) {
-            throw new LibroNoDisponibleException("El usuario '" + usuarioEncontrado.getNombre() + "' está BLOQUEADO por multas o retrasos.");
+            throw new UsuarioBloqueadoException("El usuario '" + usuarioEncontrado.getNombre() + "' está BLOQUEADO por multas o retrasos.");
         }
         if (!libroEncontrado.isDisponible()) {
             throw new LibroNoDisponibleException("No hay stock disponible del libro '" + libroEncontrado.getTitulo() + "'.");
@@ -210,47 +240,51 @@ public class ControladorBiblioteca {
         prestamos.add(new Prestamo(codP, libroEncontrado, usuarioEncontrado));
     }
 
-    public boolean registrarDevolucion(String codigoPrestamo) {
-        for (Prestamo p : prestamos) {
-            if (p.getCodigoPrestamo().equalsIgnoreCase(codigoPrestamo) && p.getEstado().startsWith("Activo")) {
-                LocalDate hoy = LocalDate.now();
-                long diasPasados = ChronoUnit.DAYS.between(p.getFechaPrestamo(), hoy);
-                
-                p.finalizarPrestamo(); // también registra la fecha final (devolución)
-                
-                if (diasPasados > 7) {
-                    p.getUsuario().setBloqueado(true);
-                } else {
-                    verificarYDesbloquearUsuario(p.getUsuario());
-                }
-                return true;
-            }
+    public void registrarDevolucion(String codigoPrestamo)
+            throws CampoObligatorioException, PrestamoNoEncontradoException, EstadoPrestamoInvalidoException {
+        exigir(codigoPrestamo, "Código del préstamo");
+        Prestamo p = obtenerPrestamo(codigoPrestamo);
+        if (!p.getEstado().startsWith("Activo")) {
+            throw new EstadoPrestamoInvalidoException("El préstamo " + p.getCodigoPrestamo()
+                    + " no está activo (estado actual: " + p.getEstado() + ").");
         }
-        return false;
+
+        LocalDate hoy = LocalDate.now();
+        long diasPasados = ChronoUnit.DAYS.between(p.getFechaPrestamo(), hoy);
+
+        p.finalizarPrestamo(); // también registra la fecha final (devolución)
+
+        if (diasPasados > 7) {
+            p.getUsuario().setBloqueado(true);
+        } else {
+            verificarYDesbloquearUsuario(p.getUsuario());
+        }
     }
 
-    public boolean registrarBajaPorPerdida(String codigoPrestamo) {
-        for (Prestamo p : prestamos) {
-            if (p.getCodigoPrestamo().equalsIgnoreCase(codigoPrestamo) && p.getEstado().startsWith("Activo")) {
-                p.setEstado("Dado de Baja (Pérdida / Daño)");
-                p.getUsuario().setBloqueado(true);
-                return true;
-            }
+    public void registrarBajaPorPerdida(String codigoPrestamo)
+            throws CampoObligatorioException, PrestamoNoEncontradoException, EstadoPrestamoInvalidoException {
+        exigir(codigoPrestamo, "Código del préstamo");
+        Prestamo p = obtenerPrestamo(codigoPrestamo);
+        if (!p.getEstado().startsWith("Activo")) {
+            throw new EstadoPrestamoInvalidoException("El préstamo " + p.getCodigoPrestamo()
+                    + " no está activo, no se puede dar de baja (estado actual: " + p.getEstado() + ").");
         }
-        return false;
+        p.setEstado("Dado de Baja (Pérdida / Daño)");
+        p.getUsuario().setBloqueado(true);
     }
 
-    public boolean revertirBajaPorPerdida(String codigoPrestamo) {
-        for (Prestamo p : prestamos) {
-            if (p.getCodigoPrestamo().equalsIgnoreCase(codigoPrestamo) && p.getEstado().startsWith("Dado de Baja")) {
-                p.setEstado("Devuelto tras Baja (Repuesto)");
-                p.setFechaDevolucion(LocalDate.now());
-                p.getLibro().devolverEjemplar();
-                verificarYDesbloquearUsuario(p.getUsuario());
-                return true;
-            }
+    public void revertirBajaPorPerdida(String codigoPrestamo)
+            throws CampoObligatorioException, PrestamoNoEncontradoException, EstadoPrestamoInvalidoException {
+        exigir(codigoPrestamo, "Código del préstamo");
+        Prestamo p = obtenerPrestamo(codigoPrestamo);
+        if (!p.getEstado().startsWith("Dado de Baja")) {
+            throw new EstadoPrestamoInvalidoException("El préstamo " + p.getCodigoPrestamo()
+                    + " no está dado de baja, no hay nada que reponer (estado actual: " + p.getEstado() + ").");
         }
-        return false;
+        p.setEstado("Devuelto tras Baja (Repuesto)");
+        p.setFechaDevolucion(LocalDate.now());
+        p.getLibro().devolverEjemplar();
+        verificarYDesbloquearUsuario(p.getUsuario());
     }
 
     private void verificarYDesbloquearUsuario(Usuario u) {
